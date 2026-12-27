@@ -1,0 +1,89 @@
+package mg.association.logement.config;
+
+import java.util.Locale;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
+import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import jakarta.servlet.http.HttpSession;
+import mg.association.logement.service.InvitationResponsableService;
+
+@Configuration
+public class SecurityConfig {
+    @Bean PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(); }
+
+    @Bean
+    UserDetailsService userDetailsService(PasswordEncoder encoder,
+            @Value("${APP_ADMIN_USERNAME}") String username,
+            @Value("${APP_ADMIN_PASSWORD}") String password) {
+        return new InMemoryUserDetailsManager(User.withUsername(username.trim().toLowerCase(Locale.ROOT))
+            .password(encoder.encode(password)).roles("ADMIN").build());
+    }
+
+    @Bean
+    OAuth2UserService<OidcUserRequest, OidcUser> googleUserService() {
+        return request -> {
+            OidcUser user = new OidcUserService().loadUser(request);
+            if (user.getEmail() == null || !Boolean.TRUE.equals(user.getEmailVerified())) {
+                throw new OAuth2AuthenticationException(new OAuth2Error("unverified_email"),
+                    "Une adresse Google vérifiée est nécessaire.");
+            }
+            return user;
+        };
+    }
+
+    @Bean
+    AuthenticationSuccessHandler googleSuccessHandler(InvitationResponsableService invitations,
+            @Value("${app.frontend-url:http://localhost:5173}") String frontendUrl) {
+        return (request, response, authentication) -> {
+            OidcUser user = (OidcUser) authentication.getPrincipal();
+            HttpSession session = request.getSession(false);
+            String token = session == null ? null : (String) session.getAttribute("invitation_responsable_token");
+            try {
+                invitations.autoriserConnexion(user.getEmail(), user.getFullName(), token);
+                if (session != null) session.removeAttribute("invitation_responsable_token");
+                response.sendRedirect(frontendUrl + "/?oauth=success");
+            } catch (Exception e) {
+                if (session != null) session.removeAttribute("invitation_responsable_token");
+                response.sendRedirect(frontendUrl + "/?oauth=error");
+            }
+        };
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http,
+            OAuth2UserService<OidcUserRequest, OidcUser> googleUserService,
+            AuthenticationSuccessHandler googleSuccessHandler,
+            @Value("${app.frontend-url:http://localhost:5173}") String frontendUrl) throws Exception {
+        return http.csrf(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/health", "/api/auth/me", "/api/auth/invitations/verifier",
+                    "/api/auth/invitations/preparer").permitAll()
+                .anyRequest().authenticated())
+            .httpBasic(basic -> basic.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+            .oauth2Login(oauth -> oauth
+                .userInfoEndpoint(userInfo -> userInfo.oidcUserService(googleUserService))
+                .successHandler(googleSuccessHandler)
+                .failureUrl(frontendUrl + "/?oauth=error"))
+            .logout(logout -> logout.logoutUrl("/api/auth/logout")
+                .logoutSuccessHandler((request, response, authentication) -> response.setStatus(204))
+                .invalidateHttpSession(true).clearAuthentication(true).deleteCookies("JSESSIONID"))
+            .build();
+    }
+}

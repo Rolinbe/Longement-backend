@@ -1,0 +1,36 @@
+spring.application.name=gestion-logement
+server.port=${SERVER_PORT:8080}
+
+spring.datasource.url=${DB_URL:jdbc:postgresql://localhost:5432/association_logement}
+spring.datasource.username=${DB_USERNAME:association_app}
+spring.datasource.password=${DB_PASSWORD:}
+spring.datasource.driver-class-name=org.postgresql.Driver
+
+spring.jpa.hibernate.ddl-auto=${DDL_AUTO:update}
+spring.jpa.open-in-view=false
+spring.jpa.show-sql=false
+spring.jpa.properties.hibernate.format_sql=true
+
+spring.servlet.multipart.max-file-size=5MB
+spring.servlet.multipart.max-request-size=6MB
+app.storage.documents-dir=${DOCUMENTS_DIR:${user.home}/.local/share/logisassociation/documents}
+
+server.error.include-message=never
+server.error.include-binding-errors=never
+
+# Authentification Google OAuth2
+spring.security.oauth2.client.registration.google.client-id=${GOOGLE_CLIENT_ID:}
+spring.security.oauth2.client.registration.google.client-secret=${GOOGLE_CLIENT_SECRET:}
+spring.security.oauth2.client.registration.google.scope=openid,profile,email
+app.security.google.allowed-emails=${GOOGLE_ALLOWED_EMAILS:}
+app.frontend-url=${FRONTEND_URL:http://localhost:5173}
+
+# Notifications e-mail Assistant AESNA (désactivées jusqu'à configuration SMTP)
+app.mail.enabled=${MAIL_ENABLED:false}
+app.mail.from=${MAIL_FROM:}
+spring.mail.host=${MAIL_HOST:}
+spring.mail.port=${MAIL_PORT:587}
+spring.mail.username=${MAIL_USERNAME:}
+spring.mail.password=${MAIL_PASSWORD:}
+spring.mail.properties.mail.smtp.auth=true
+spring.mail.properties.mail.smtp.starttls.enable=true
